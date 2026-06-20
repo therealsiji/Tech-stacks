@@ -27,6 +27,7 @@ let hissSource;
 let hissGain;
 let hissFilter;
 let hissStopTimer;
+let lastSnakeInputTime = 0;
 const smash = {
   active: false,
   start: 0,
@@ -232,11 +233,15 @@ function getAudioContext() {
     audioContext = new AudioCtor();
   }
 
-  if (audioContext.state === "suspended") {
-    audioContext.resume().catch(() => {});
-  }
-
   return audioContext;
+}
+
+function setAudioDebug() {
+  window.__snakeAudioDebug = {
+    audioUnlocked,
+    audioContextState: audioContext?.state ?? null,
+    hissReady: Boolean(hissSource && hissGain && hissFilter),
+  };
 }
 
 function setupHiss() {
@@ -262,26 +267,51 @@ function setupHiss() {
   hissFilter.connect(hissGain);
   hissGain.connect(ctx.destination);
   hissSource.start();
+  setAudioDebug();
 }
 
 function updateHiss(speed = 0, audible = true) {
-  if (!audioUnlocked) return;
   const ctx = getAudioContext();
   if (!ctx) return;
   setupHiss();
   if (!hissGain || !hissFilter) return;
+  audioUnlocked = ctx.state === "running";
+  if (!audioUnlocked) return;
 
   const now = ctx.currentTime;
-  const gain = audible ? Math.min(0.32, 0.12 + speed * 0.0024) : 0.001;
+  const gain = audible ? Math.min(0.5, 0.24 + speed * 0.0034) : 0.001;
   const frequency = Math.min(8200, 3900 + speed * 36);
   hissGain.gain.cancelScheduledValues(now);
-  hissGain.gain.setTargetAtTime(gain, now, audible ? 0.006 : 0.12);
-  hissFilter.frequency.setTargetAtTime(frequency, now, audible ? 0.012 : 0.05);
+  hissGain.gain.setTargetAtTime(gain, now, audible ? 0.002 : 0.08);
+  hissFilter.frequency.setTargetAtTime(frequency, now, audible ? 0.006 : 0.05);
+  setAudioDebug();
 }
 
 function scheduleHissStop() {
   clearTimeout(hissStopTimer);
   hissStopTimer = setTimeout(() => updateHiss(0, false), 130);
+}
+
+function startHissNow(speed) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const makeAudible = () => {
+    setupHiss();
+    audioUnlocked = ctx.state === "running";
+    updateHiss(speed, true);
+    setAudioDebug();
+  };
+
+  if (ctx.state === "running") {
+    makeAudible();
+  } else {
+    ctx.resume()
+    .then(() => {
+        makeAudible();
+    })
+    .catch(() => {});
+  }
 }
 
 function unlockAudio({ replayIntro = false } = {}) {
@@ -670,10 +700,9 @@ svgObjects.forEach((host) => {
   }
 });
 
-window.addEventListener("pointermove", (event) => {
-  const speed = Math.hypot(event.clientX - lastPointer.x, event.clientY - lastPointer.y);
-  lastPointer = { x: event.clientX, y: event.clientY };
-  pointer = { x: event.clientX, y: event.clientY };
+function moveSnakeTo(clientX, clientY, speed = 0) {
+  lastPointer = { x: clientX, y: clientY };
+  pointer = { x: clientX, y: clientY };
   pointerTrail.unshift(pointer);
   pointerTrail = pointerTrail.slice(0, 100);
   if (isIntroRunning()) {
@@ -685,32 +714,51 @@ window.addEventListener("pointermove", (event) => {
   snakeHasMoved = true;
   lastPointerTime = performance.now();
   clearTimeout(hissStopTimer);
-  if (!audioUnlocked) {
-    unlockAudio({ replayIntro: false }).then((unlocked) => {
-      if (unlocked) updateHiss(speed, true);
-    });
-  }
-  updateHiss(speed, true);
+  startHissNow(speed);
   scheduleHissStop();
   startAnimation();
+}
+
+function handleSnakePointerMove(event) {
+  const now = performance.now();
+  if (now - lastSnakeInputTime < 8) return;
+  lastSnakeInputTime = now;
+  const speed = Math.hypot(event.clientX - lastPointer.x, event.clientY - lastPointer.y);
+  moveSnakeTo(event.clientX, event.clientY, speed);
+}
+
+window.addEventListener("pointermove", (event) => {
+  if (event.pointerType === "touch") event.preventDefault();
+  handleSnakePointerMove(event);
+}, { passive: false });
+
+window.addEventListener("pointerrawupdate", handleSnakePointerMove, { passive: true });
+window.addEventListener("mousemove", handleSnakePointerMove, { passive: true });
+
+window.addEventListener("touchmove", (event) => {
+  const touch = event.touches[0];
+  if (!touch) return;
+  event.preventDefault();
+  const speed = Math.hypot(touch.clientX - lastPointer.x, touch.clientY - lastPointer.y);
+  moveSnakeTo(touch.clientX, touch.clientY, speed);
+}, { passive: false });
+
+window.addEventListener("touchend", () => {
+  scheduleHissStop();
 });
 
 window.addEventListener("dblclick", triggerSmash);
 window.addEventListener(
   "pointerdown",
   () => {
-    unlockAudio({ replayIntro: false }).then((unlocked) => {
-      if (unlocked) playDropSequence();
-    });
+    unlockAudio({ replayIntro: false });
   },
   { once: true }
 );
 window.addEventListener(
   "keydown",
   () => {
-    unlockAudio({ replayIntro: false }).then((unlocked) => {
-      if (unlocked) playDropSequence();
-    });
+    unlockAudio({ replayIntro: false });
   },
   { once: true }
 );

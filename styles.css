@@ -61,10 +61,12 @@ a {
   aspect-ratio: 1440 / 830;
   max-width: none;
   pointer-events: none;
+  touch-action: none;
 }
 
 .mobile-frame {
   display: none;
+  touch-action: none;
 }
 
 .artboard {
@@ -195,6 +197,7 @@ a {
   position: absolute;
   inset: 0;
   cursor: none;
+  touch-action: none;
 }
 
 .tag {
@@ -553,6 +556,7 @@ a {
     width: 100%;
     height: auto;
     pointer-events: none;
+    touch-action: none;
   }
 
   .mobile-menu-button {
